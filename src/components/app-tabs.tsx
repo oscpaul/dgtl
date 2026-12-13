@@ -27,6 +27,16 @@ export default function AppTabs() {
           renderingMode="template"
         />
       </NativeTabs.Trigger>
+
+<NativeTabs.Trigger name="welcome">
+  <NativeTabs.Trigger.Label>Welcome</NativeTabs.Trigger.Label>
+  <NativeTabs.Trigger.Icon
+    src={require('@/assets/images/tabIcons/explore.png')}
+    renderingMode="template"
+  />
+</NativeTabs.Trigger>
+
+
     </NativeTabs>
   );
 }

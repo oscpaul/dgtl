@@ -1,0 +1,200 @@
+import React, { useEffect, useState, useRef } from "react";
+import { useRouter } from "expo-router";
+import { View, Text, Button, FlatList, Alert } from "react-native";
+import * as Location from "expo-location";
+import Mapbox from "@rnmapbox/maps";
+import { initializeDatabase, getAllEvents, deleteAllEvents } from "../database";
+import { LOCATION_TASK, bg } from "../tasks/geofenceTask";
+
+import Storage from "expo-sqlite/kv-store";
+
+
+
+Mapbox.setAccessToken("pk.eyJ1Ijoib3NjYWlwYXVsIiwiYSI6ImNtdmJxazlicDAwOXoyeHBtYWkwdzJqOGgifQ.0AaV8n3KWhAzHpBi9rvxqQ");
+
+const HOME = { latitude: 41.9067262, longitude: -88.0055248, radius: 10 };
+
+function circlePolygon(lat: number, lon: number, radiusM: number, points = 64) {
+  const coords: [number, number][] = [];
+  const dLat = radiusM / 111320;
+  const dLon = radiusM / (111320 * Math.cos((lat * Math.PI) / 180));
+  for (let i = 0; i <= points; i++) {
+    const a = (i / points) * 2 * Math.PI;
+    coords.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  return {
+    type: "Feature" as const,
+    properties: {},
+    geometry: { type: "Polygon" as const, coordinates: [coords] },
+  };
+}
+
+const HOME_SHAPE = circlePolygon(HOME.latitude, HOME.longitude, HOME.radius);
+
+
+
+export default function Index() {
+
+const router = useRouter();
+const lastSeenId = useRef(0);
+
+
+  const [events, setEvents] = useState<any[]>([]);
+  const [status, setStatus] = useState("Press Start");
+  const [, tick] = useState(0);
+const [saved, setSaved] = useState("none");
+const [mbPos, setMbPos] = useState("waiting...");
+
+  useEffect(() => {
+    initializeDatabase();
+
+
+lastSeenId.current = (getAllEvents() as any[]).reduce((m, e) => Math.max(m, e.id), 0);
+
+
+    const t = setInterval(() => {
+      setEvents(getAllEvents() as any[]);
+      tick((n) => n + 1);
+try {
+  setSaved(Storage.getItemSync("lastPos") ?? "none");
+} catch (e) {
+  setSaved("read error");
+}
+
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+
+
+
+  useEffect(() => {
+  for (const e of events) {
+    if (e.id > lastSeenId.current) {
+      lastSeenId.current = e.id;
+      if (e.event === "ENTER") router.push("/welcome");
+    }
+  }
+}, [events]);
+
+  async function start() {
+    try {
+      await Location.requestForegroundPermissionsAsync();
+      await Location.requestBackgroundPermissionsAsync();
+
+
+try {
+  Mapbox.locationManager.start();
+  Mapbox.locationManager.addListener((loc: any) => {
+    setMbPos(`${loc?.coords?.latitude}, ${loc?.coords?.longitude}`);
+  });
+} catch (e) {
+  setMbPos("error: " + String(e));
+}
+
+
+      if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
+        await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+      }
+   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+  accuracy: Location.Accuracy.BestForNavigation,
+  timeInterval: 3000,       // ask for a fix every ~3 s
+  distanceInterval: 0,      // don't wait for movement
+  deferredUpdatesInterval: 0,
+  deferredUpdatesDistance: 0,
+  pausesUpdatesAutomatically: false,
+  foregroundService: {
+    notificationTitle: "Tracking",
+    notificationBody: "Watching location",
+  },
+});
+      setStatus("Running");
+    } catch (e) {
+      setStatus("Error: " + String(e));
+    }
+  }
+
+  // The newest card is the last position the background task saw
+let pos: { latitude: number; longitude: number } | null = null;
+try {
+  const p = saved !== "none" && saved !== "read error" ? JSON.parse(saved) : null;
+  if (p && typeof p.latitude === "number" && typeof p.longitude === "number") pos = p;
+} catch (e) {}
+const center: [number, number] = pos
+  ? [pos.longitude, pos.latitude]
+  : [-88.0055248, 41.9067262];
+
+  return (
+    <View style={{ flex: 1, padding: 20, paddingTop: 70 }}>
+      <Text style={{ fontSize: 20 }}>Status: {status}</Text>
+      <Text>Runs: {bg.runs}  Saved: {bg.saved}  Cards: {events.length}</Text>
+<Text>Saved position: {saved}</Text>
+<Text>Lag: {bg.lag} ms</Text>
+      <View style={{ height: 260, marginVertical: 10, borderRadius: 12, overflow: "hidden" }}>
+        <Mapbox.MapView style={{ flex: 1 }}>
+          <Mapbox.Camera
+            centerCoordinate={center}
+            zoomLevel={17}
+            animationMode="flyTo"
+            animationDuration={1500}
+          />
+
+<Mapbox.ShapeSource id="homeFence" shape={HOME_SHAPE}>
+  <Mapbox.FillLayer id="homeFenceFill" style={{ fillColor: "rgba(0,120,255,0.25)" }} />
+  <Mapbox.LineLayer id="homeFenceLine" style={{ lineColor: "#0078ff", lineWidth: 2 }} />
+</Mapbox.ShapeSource>
+
+        {pos && (
+  <Mapbox.PointAnnotation
+    key={`${pos.latitude},${pos.longitude}`}
+    id="me"
+    coordinate={[pos.longitude, pos.latitude]}
+  >
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  backgroundColor: "red",
+                  borderWidth: 2,
+                  borderColor: "white",
+                }}
+              />
+            </Mapbox.PointAnnotation>
+          )}
+        </Mapbox.MapView>
+      </View>
+
+      <Button title="Start" onPress={start} />
+      <Button
+        title="Delete All"
+        onPress={() => {
+          deleteAllEvents();
+
+lastSeenId.current = 0;   // <-- new
+
+          setEvents([]);
+        }}
+      />
+
+<Button
+  title="Go to Welcome"
+  onPress={() => {
+    Alert.alert("button pressed");
+    router.push("/welcome");
+  }}
+/>
+      <FlatList
+        data={events}
+        keyExtractor={(e) => e.id.toString()}
+        renderItem={({ item }) => (
+          <View style={{ borderWidth: 1, borderRadius: 8, padding: 12, marginTop: 10 }}>
+            <Text style={{ fontWeight: "bold" }}>{item.event} {item.location}</Text>
+            <Text>{item.latitude}, {item.longitude}</Text>
+            <Text>{item.timestamp}  synced={item.synced}</Text>
+          </View>
+        )}
+      />
+    </View>
+  );
+}

@@ -1,3 +1,5 @@
+import "../tasks/geofenceTask"; // must be first so the task is registered at load
+
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useColorScheme } from 'react-native';
