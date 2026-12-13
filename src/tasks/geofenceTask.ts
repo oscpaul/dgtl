@@ -2,12 +2,14 @@ import * as TaskManager from "expo-task-manager";
 import Storage from "expo-sqlite/kv-store";
 
 import { initializeDatabase, saveEvent, getLastEvent } from "../database";
+import * as Notifications from "expo-notifications";
 
 export const LOCATION_TASK = "location-poll-task";
 
 export const bg = { runs: 0 };
 
 export const REGION = { name: "Home", latitude: 41.9067262, longitude: -88.0055248, radius: 10 };
+
 
 
 function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -45,6 +47,19 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }: any) => {
       if (getLastEvent(region.name)?.event === label) continue;
 
       saveEvent(label, region.name, latitude, longitude);
+
+if (label === "ENTER") {
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: "Geofence Entered",
+      body: `You entered ${region.name}`,
+      sound: true,
+      data: { url: "/welcome" },
+    },
+    trigger: null,
+  });
+}
+
     }
   } catch (e) {
     console.log("TASK error", String(e));

@@ -16,6 +16,8 @@ import { View, Text, Button, FlatList, Alert, TextInput } from "react-native";
 import React, { useEffect, useState, useRef } from "react";
 import { useRouter } from "expo-router";
 
+import * as Notifications from "expo-notifications";
+
 
 const MAPBOX_TOKEN = "pk.eyJ1Ijoib3NjYWlwYXVsIiwiYSI6ImNtdmJxazlicDAwOXoyeHBtYWkwdzJqOGgifQ.0AaV8n3KWhAzHpBi9rvxqQ";
 Mapbox.setAccessToken(MAPBOX_TOKEN);
@@ -53,8 +55,13 @@ const [radiusText, setRadiusText] = useState(""); // radius in meters, typed by 
   // Refresh the screen every second so Runs and the red dot update
 useEffect(() => {
   initializeDatabase();
-  deleteAllEvents(); // start each launch with no cards
-  try { Storage.removeItemSync("geofence"); } catch (e) {}
+
+  lastSeenId.current = (getAllEvents() as any[]).reduce((m, e) => Math.max(m, e.id), 0);
+
+  try {
+    const raw = Storage.getItemSync("geofence");
+    if (raw) setFence(JSON.parse(raw));
+  } catch (e) {}
 
   const t = setInterval(() => {
     tick((n) => n + 1);
@@ -68,6 +75,11 @@ useEffect(() => {
   return () => clearInterval(t);
 }, []);
 
+const lastResponse = Notifications.useLastNotificationResponse();
+useEffect(() => {
+  const url = lastResponse?.notification.request.content.data?.url;
+  if (typeof url === "string") router.push(url as any);
+}, [lastResponse]);
 
 useEffect(() => {
   for (const e of events) {
@@ -84,6 +96,7 @@ useEffect(() => {
     try {
       await Location.requestForegroundPermissionsAsync();
       await Location.requestBackgroundPermissionsAsync();
+      await Notifications.requestPermissionsAsync();
 
       if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
         await Location.stopLocationUpdatesAsync(LOCATION_TASK);
@@ -95,6 +108,7 @@ useEffect(() => {
         foregroundService: {
           notificationTitle: "Tracking",
           notificationBody: "Watching location",
+          killServiceOnDestroy: false,
         },
       });
       console.log("START ok");
